@@ -61,12 +61,68 @@ Abra [http://localhost:3000](http://localhost:3000).
 
 ## 🌐 Deploy na Vercel
 
-1. Faça push para o GitHub
-2. Importe o repositório em [vercel.com/new](https://vercel.com/new)
-3. Adicione as variáveis `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_ANON_KEY` em **Environment Variables**
-4. Deploy
+### Passo a passo
 
-> ⚠️ Em **Supabase → Authentication → URL Configuration**, adicione o domínio Vercel em **Site URL** e em **Redirect URLs**.
+1. **Faça push para o GitHub** (este repo já está em [github.com/Mateusli23/app_financas](https://github.com/Mateusli23/app_financas))
+
+2. **Importe na Vercel**: acesse [vercel.com/new](https://vercel.com/new), selecione o repositório `app_financas` e clique em **Import**
+
+3. **Configure as variáveis de ambiente** na tela de import (ou depois em **Project Settings → Environment Variables**):
+
+   | Nome | Valor | Ambiente |
+   |------|-------|----------|
+   | `NEXT_PUBLIC_SUPABASE_URL` | `https://SEU-PROJETO.supabase.co` | Production, Preview, Development |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | sua publishable key (`sb_publishable_...`) | Production, Preview, Development |
+
+4. **Clique em Deploy** — A Vercel detecta o Next.js automaticamente, sem `vercel.json` ou config extra. O build leva ~2 minutos.
+
+5. **Configure URLs no Supabase** depois do deploy:
+   - Vá em **Supabase → Authentication → URL Configuration**
+   - **Site URL**: `https://seu-projeto.vercel.app`
+   - **Redirect URLs**: adicione `https://seu-projeto.vercel.app/**`
+   - Isso permite que e-mails de confirmação/reset apontem pro domínio certo.
+
+6. **Aplicar o schema SQL** no Supabase (caso ainda não tenha): cole [supabase/schema.sql](supabase/schema.sql) no SQL Editor.
+
+### CI/CD automático
+
+A Vercel já fica conectada ao GitHub. Cada `git push` em `main` dispara um deploy de produção; cada PR vira um preview com URL única. Não precisa configurar nada além disso.
+
+---
+
+## 🔒 Segurança
+
+Este projeto segue boas práticas de segurança para apps Next.js + Supabase. **Nenhum segredo do servidor é exposto no frontend.**
+
+### O que está protegido
+
+| Camada | Mecanismo |
+|--------|-----------|
+| **Chaves não vão pro Git** | `.env.local` está no `.gitignore`. Apenas `.env.local.example` (template sem valores) é versionado. |
+| **Banco de dados** | **Row Level Security** habilitado em `transactions`. Cada policy filtra por `auth.uid() = user_id` — usuário A nunca lê/escreve dados de usuário B, mesmo se a chave vazar. |
+| **Sessões** | Cookies HTTP-only gerenciados pelo `@supabase/ssr`. Token de acesso não fica em `localStorage`. |
+| **Headers HTTP** | [next.config.mjs](next.config.mjs) injeta `X-Frame-Options: DENY` (anti-clickjacking), `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` e `Permissions-Policy` restritivo em todas as rotas. |
+| **Middleware** | Rotas `/dashboard/*` exigem sessão válida. Sem auth → redirect para `/login`. Verificação dupla em [app/dashboard/layout.tsx](app/dashboard/layout.tsx). |
+
+### Sobre as variáveis `NEXT_PUBLIC_*`
+
+⚠️ **Variáveis com prefixo `NEXT_PUBLIC_` são embutidas no JavaScript que vai pro navegador.** Use esse prefixo apenas para valores que **podem ser públicos**.
+
+Para este projeto:
+
+- ✅ **`NEXT_PUBLIC_SUPABASE_URL`** — público por design. É só a URL do projeto.
+- ✅ **`NEXT_PUBLIC_SUPABASE_ANON_KEY`** (publishable key, formato `sb_publishable_...`) — projetada pela Supabase para ficar no client-side. **A segurança vem do RLS no banco**, não de esconder a chave. Esta chave só permite operações que as policies de RLS autorizam.
+
+### ❌ O que NUNCA deve ir pro client (e não está neste projeto)
+
+- 🚫 **Service Role Key** (`sb_secret_...` / `service_role`) — bypassa todo o RLS. Usar **somente** em código server-only (ex.: API Routes, Edge Functions, scripts admin) com prefixo **sem** `NEXT_PUBLIC_`.
+- 🚫 Senhas, tokens privados de APIs externas, chaves de pagamento, etc.
+
+Se um dia você precisar dessas chaves (ex.: webhook do Stripe, função admin), guarde-as em variáveis sem `NEXT_PUBLIC_` e use-as apenas em `route.ts` / Server Actions / Edge Functions.
+
+### Em caso de vazamento de chave
+
+Se uma chave for exposta acidentalmente (commit, screenshot, etc.), **rotacione imediatamente** em **Supabase → Project Settings → API → Rotate keys**, atualize na Vercel (Project Settings → Environment Variables) e dispare um redeploy.
 
 ---
 
